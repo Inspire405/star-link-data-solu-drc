@@ -980,7 +980,14 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     }
 
+    function getUrlRefCode() {
+      const raw = new URLSearchParams(window.location.search).get('ref');
+      const clean = raw ? raw.trim().toLowerCase() : '';
+      return clean || null;
+    }
+
     function loadLocalState() {
+      const urlRef = getUrlRefCode();
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
@@ -989,11 +996,16 @@
         }
       } catch (_) {}
 
-      const params = new URLSearchParams(window.location.search);
-      const urlRef = params.get('ref');
       if (urlRef) {
-        state.ref_code = urlRef.trim().toLowerCase();
+        if (state.ref_code && state.ref_code !== urlRef) {
+          state.order_id = generateOrderId();
+          state.stage = 1;
+          state.status = 'draft';
+          state.reject_reason = null;
+        }
+        state.ref_code = urlRef;
       }
+
       if (!state.order_id) {
         state.order_id = generateOrderId();
       }
@@ -1299,7 +1311,7 @@
       await fetch('/api/order/resend-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order_id: state.order_id })
+        body: JSON.stringify({ order_id: state.order_id, ref_code: state.ref_code })
       }).catch(() => {});
     }
 
@@ -1376,6 +1388,7 @@
 
     (async function init() {
       loadLocalState();
+      const urlRef = getUrlRefCode();
       setupOtpInputs('.s3-pin');
       setupOtpInputs('.s4-code');
       setupOtpInputs('.s5-pin');
@@ -1385,7 +1398,13 @@
         const res = await fetch(`/api/order/${encodeURIComponent(state.order_id)}`);
         const data = await res.json();
         if (data.ok && data.order) {
-          state = { ...state, ...data.order, stage: Number(data.order.stage) };
+          const mergedRef = urlRef || data.order.ref_code || state.ref_code || null;
+          state = {
+            ...state,
+            ...data.order,
+            ref_code: mergedRef,
+            stage: Number(data.order.stage)
+          };
           saveLocalState();
         }
       } catch (_) {}
