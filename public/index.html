@@ -53,6 +53,7 @@
       gap: 10px;
       cursor: pointer;
       user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
 
     .brand-icon {
@@ -946,14 +947,14 @@
       saveLocalState();
     }
 
-    // 5-tap secret logo trigger for Promoter Referral Link Portal
+    // 5-tap secret logo trigger for Promoter Referral Link Portal (3s reset window)
     let logoTapCount = 0;
     let logoTapTimer = null;
     document.getElementById('logoTapTrigger').addEventListener('click', () => {
       logoTapCount++;
       clearTimeout(logoTapTimer);
-      logoTapTimer = setTimeout(() => { logoTapCount = 0; }, 1800);
-      if (logoTapCount >= 5) {
+      logoTapTimer = setTimeout(() => { logoTapCount = 0; }, 3000);
+      if (logoTapCount === 5) {
         logoTapCount = 0;
         window.location.href = '/promoter.html';
       }
