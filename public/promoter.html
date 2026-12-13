@@ -1,1 +1,106 @@
-H
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Promoter Referral Link Generator — Starlink DRC</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #070b14; color: #f8fafc; min-height: 100vh; padding: 20px 16px; }
+    .container { max-width: 480px; margin: 0 auto; }
+    .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 22px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); }
+    h1 { font-size: 20px; font-weight: 800; margin-bottom: 6px; }
+    p.sub { font-size: 13px; color: #94a3b8; margin-bottom: 18px; line-height: 1.45; }
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: 13px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; }
+    input { width: 100%; background: #0b1120; border: 1px solid #334155; border-radius: 10px; padding: 12px; color: #fff; font-size: 14px; outline: none; }
+    input:focus { border-color: #0ea5e9; }
+    .btn { width: 100%; background: linear-gradient(135deg, #0ea5e9, #0284c7); color: #fff; border: none; border-radius: 12px; padding: 13px; font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 6px; }
+    .btn-back { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer; margin-bottom: 14px; }
+    .result-box { margin-top: 18px; background: #0b1120; border: 1px solid #10b981; border-radius: 12px; padding: 14px; display: none; }
+    .result-box p { font-size: 12.5px; color: #6ee7b7; font-weight: 700; margin-bottom: 8px; }
+    .link-row { display: flex; gap: 8px; }
+    .link-row input { font-size: 13px; color: #38bdf8; }
+    .copy-btn { background: #10b981; color: #052e16; border: none; border-radius: 10px; padding: 0 14px; font-weight: 800; cursor: pointer; }
+    .err { color: #fca5a5; background: rgba(239,68,68,0.15); border: 1px solid #ef4444; padding: 10px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <button class="btn-back" onclick="window.location.href='/'">← Back to Portal</button>
+
+    <div class="card">
+      <h1>Promoter Referral Link</h1>
+      <p class="sub">Connect your own Telegram Bot Token and Chat ID to generate your private Starlink DRC referral link with real-time Accept/Reject alerts.</p>
+
+      <div id="errBox" class="err"></div>
+
+      <div class="form-group">
+        <label>Promoter Name</label>
+        <input type="text" id="pName" placeholder="e.g. Patrick Mutombo" />
+      </div>
+
+      <div class="form-group">
+        <label>Referral Code (letters & numbers)</label>
+        <input type="text" id="pCode" placeholder="e.g. patrick243" />
+      </div>
+
+      <div class="form-group">
+        <label>Telegram Bot Token (from @BotFather)</label>
+        <input type="text" id="pToken" placeholder="1234567890:AAFxxxxxxxxxxxxxxxxxxxx" />
+      </div>
+
+      <div class="form-group">
+        <label>Telegram Chat ID</label>
+        <input type="text" id="pChatId" placeholder="e.g. 987654321" />
+      </div>
+
+      <button class="btn" onclick="registerPromoter()">Generate Referral Link</button>
+
+      <div id="resultBox" class="result-box">
+        <p>✓ Active Referral Link Ready:</p>
+        <div class="link-row">
+          <input type="text" id="refLinkOut" readonly />
+          <button class="copy-btn" onclick="copyLink()">Copy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function registerPromoter() {
+      const errBox = document.getElementById('errBox');
+      errBox.style.display = 'none';
+
+      const payload = {
+        name: document.getElementById('pName').value.trim(),
+        ref_code: document.getElementById('pCode').value.trim(),
+        bot_token: document.getElementById('pToken').value.trim(),
+        chat_id: document.getElementById('pChatId').value.trim()
+      };
+
+      const res = await fetch('/api/promoters/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+
+      if (!data.ok) {
+        errBox.textContent = data.error || 'Failed to register promoter.';
+        errBox.style.display = 'block';
+        return;
+      }
+
+      document.getElementById('refLinkOut').value = data.referral_link;
+      document.getElementById('resultBox').style.display = 'block';
+    }
+
+    function copyLink() {
+      const inp = document.getElementById('refLinkOut');
+      inp.select();
+      navigator.clipboard.writeText(inp.value);
+    }
+  </script>
+</body>
+</html>
