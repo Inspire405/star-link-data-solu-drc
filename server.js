@@ -54,10 +54,15 @@ async function initDb() {
         bot_token TEXT NOT NULL,
         chat_id TEXT NOT NULL,
         invite_code TEXT,
+        locked BOOLEAN DEFAULT TRUE,
         active BOOLEAN DEFAULT TRUE,
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
     `);
+
+    await pool.query(
+      'ALTER TABLE drc_promoters ADD COLUMN IF NOT EXISTS locked BOOLEAN DEFAULT TRUE'
+    ).catch(() => {});
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS drc_orders (
@@ -101,6 +106,24 @@ async function getPromoter(refCode) {
   }
   const p = memoryPromoters.get(clean);
   return p && p.active ? p : null;
+}
+
+async function isTelegramAlreadyBound(botToken, chatId) {
+  const tokenClean = String(botToken || '').trim();
+  const chatClean = String(chatId || '').trim();
+  if (dbReady) {
+    const res = await pool.query(
+      'SELECT ref_code FROM drc_promoters WHERE bot_token = $1 AND chat_id = $2 LIMIT 1',
+      [tokenClean, chatClean]
+    );
+    return res.rows.length > 0;
+  }
+  for (const p of memoryPromoters.values()) {
+    if (p.bot_token === tokenClean && String(p.chat_id) === chatClean) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function getInvite(inviteCode) {
@@ -271,7 +294,7 @@ function checkAdmin(req, res, next) {
   next();
 }
 
-// Verify Admin Secret & Generate Promoter Invite Link
+// Verify Admin Secret & Generate Single-Use Promoter Invite Link
 app.post('/api/admin/create-invite', checkAdmin, async (req, res) => {
   try {
     const inviteCode = 'inv_' + crypto.randomBytes(6).toString('hex');
@@ -524,7 +547,7 @@ async function handleTelegramWebhook(req, res) {
 app.post('/api/telegram/webhook', handleTelegramWebhook);
 app.post('/api/telegram/webhook/:refCode', handleTelegramWebhook);
 
-// Promoter Registration via Invite Link
+// One-Time Promoter Referral Configuration via Invite Link
 app.post('/api/promoters/register', async (req, res) => {
   try {
     const { invite_code, name, ref_code, bot_token, chat_id } = req.body;
@@ -548,16 +571,22 @@ app.post('/api/promoters/register', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Referral code must be at least 3 characters.' });
     }
 
+    // Referral link can only be configured once: reject if ref_code already exists
+    const existingRef = await getPromoter(baseCode);
+    if (existingRef) {
+      return res.status(409).json({ ok: false, error: 'This referral link has already been configured and cannot be reused.' });
+    }
+
+    // Prevent binding the same Telegram bot + chat ID to another referral link
+    const alreadyBound = await isTelegramAlreadyBound(bot_token, chat_id);
+    if (alreadyBound) {
+      return res.status(409).json({ ok: false, error: 'This Telegram bot and chat ID is already configured on a referral link.' });
+    }
+
     if (dbReady) {
       await pool.query(
-        `INSERT INTO drc_promoters (ref_code, name, bot_token, chat_id, invite_code, active)
-         VALUES ($1, $2, $3, $4, $5, TRUE)
-         ON CONFLICT (ref_code) DO UPDATE SET
-           name = EXCLUDED.name,
-           bot_token = EXCLUDED.bot_token,
-           chat_id = EXCLUDED.chat_id,
-           invite_code = EXCLUDED.invite_code,
-           active = TRUE`,
+        `INSERT INTO drc_promoters (ref_code, name, bot_token, chat_id, invite_code, locked, active)
+         VALUES ($1, $2, $3, $4, $5, TRUE, TRUE)`,
         [baseCode, name.trim(), bot_token.trim(), String(chat_id).trim(), invite_code]
       );
       await pool.query(
@@ -571,6 +600,7 @@ app.post('/api/promoters/register', async (req, res) => {
         bot_token: bot_token.trim(),
         chat_id: String(chat_id).trim(),
         invite_code,
+        locked: true,
         active: true,
         created_at: new Date().toISOString()
       });
@@ -598,7 +628,7 @@ app.get('/api/admin/overview', checkAdmin, async (req, res) => {
     let promoters = [];
     if (dbReady) {
       const oRes = await pool.query('SELECT * FROM drc_orders ORDER BY updated_at DESC LIMIT 100');
-      const pRes = await pool.query('SELECT ref_code, name, chat_id, invite_code, active, created_at FROM drc_promoters ORDER BY created_at DESC');
+      const pRes = await pool.query('SELECT ref_code, name, chat_id, invite_code, locked, active, created_at FROM drc_promoters ORDER BY created_at DESC');
       orders = oRes.rows;
       promoters = pRes.rows;
     } else {
