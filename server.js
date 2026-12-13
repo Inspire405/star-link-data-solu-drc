@@ -26,7 +26,6 @@ app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// In-memory store fallback if DATABASE_URL is temporarily unavailable
 const memorySessions = new Map();
 const memoryPromoters = new Map();
 const memoryInvites = new Map();
@@ -60,9 +59,10 @@ async function initDb() {
       );
     `);
 
-    await pool.query(
-      'ALTER TABLE drc_promoters ADD COLUMN IF NOT EXISTS locked BOOLEAN DEFAULT TRUE'
-    ).catch(() => {});
+    // Safely patch older drc_promoters tables so column mismatches never occur
+    await pool.query(`ALTER TABLE drc_promoters ADD COLUMN IF NOT EXISTS invite_code TEXT`);
+    await pool.query(`ALTER TABLE drc_promoters ADD COLUMN IF NOT EXISTS locked BOOLEAN DEFAULT TRUE`);
+    await pool.query(`ALTER TABLE drc_promoters ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE`);
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS drc_orders (
@@ -87,6 +87,9 @@ async function initDb() {
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
     `);
+
+    await pool.query(`ALTER TABLE drc_orders ADD COLUMN IF NOT EXISTS ref_code TEXT`);
+
     dbReady = true;
     console.log('PostgreSQL tables ready.');
   } catch (err) {
@@ -285,7 +288,6 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;');
 }
 
-// Admin Middleware (12 to 24 digit secret)
 function checkAdmin(req, res, next) {
   const secret = String(req.headers['x-admin-secret'] || req.query.secret || req.body?.secret || '').trim();
   if (!/^\d{12,24}$/.test(secret) || secret !== ADMIN_SECRET) {
@@ -294,7 +296,7 @@ function checkAdmin(req, res, next) {
   next();
 }
 
-// Verify Admin Secret & Generate Single-Use Promoter Invite Link
+// Create single-use promoter invite link
 app.post('/api/admin/create-invite', checkAdmin, async (req, res) => {
   try {
     const inviteCode = 'inv_' + crypto.randomBytes(6).toString('hex');
@@ -321,7 +323,7 @@ app.post('/api/admin/create-invite', checkAdmin, async (req, res) => {
   }
 });
 
-// Check invite validity for promoter registration page
+// Check invite validity
 app.get('/api/invites/:inviteCode', async (req, res) => {
   try {
     const invite = await getInvite(req.params.inviteCode);
@@ -333,7 +335,7 @@ app.get('/api/invites/:inviteCode', async (req, res) => {
   }
 });
 
-// Create or restore order session
+// Order endpoints
 app.get('/api/order/:orderId', async (req, res) => {
   try {
     const order = await getOrder(req.params.orderId);
@@ -344,7 +346,6 @@ app.get('/api/order/:orderId', async (req, res) => {
   }
 });
 
-// Sync navigation / back button / language state without triggering Telegram
 app.post('/api/order/sync', async (req, res) => {
   try {
     const { order_id, ref_code, lang, stage, package_name, package_data, package_validity, amount_cdf, amount_usd } = req.body;
@@ -369,7 +370,6 @@ app.post('/api/order/sync', async (req, res) => {
   }
 });
 
-// Submit a stage for Telegram Accept / Reject approval
 app.post('/api/order/submit', async (req, res) => {
   try {
     const {
@@ -458,7 +458,6 @@ app.post('/api/order/submit', async (req, res) => {
   }
 });
 
-// Resend SMS code notification to Telegram
 app.post('/api/order/resend-code', async (req, res) => {
   try {
     const { order_id } = req.body;
@@ -480,7 +479,6 @@ app.post('/api/order/resend-code', async (req, res) => {
   }
 });
 
-// Telegram Webhook Handler (Main Bot + Promoter Bots)
 async function handleTelegramWebhook(req, res) {
   res.sendStatus(200);
   try {
@@ -547,10 +545,10 @@ async function handleTelegramWebhook(req, res) {
 app.post('/api/telegram/webhook', handleTelegramWebhook);
 app.post('/api/telegram/webhook/:refCode', handleTelegramWebhook);
 
-// One-Time Promoter Referral Configuration via Invite Link
+// Promoter Registration via Single-Use Invite Link
 app.post('/api/promoters/register', async (req, res) => {
   try {
-    const { invite_code, name, ref_code, bot_token, chat_id } = req.body;
+    const { invite_code, name, bot_token, chat_id } = req.body;
     if (!invite_code || !name || !bot_token || !chat_id) {
       return res.status(400).json({ ok: false, error: 'Invite code, name, bot token, and chat ID are required.' });
     }
@@ -563,39 +561,27 @@ app.post('/api/promoters/register', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'This invite link has already been used.' });
     }
 
-    const baseCode = (ref_code && String(ref_code).trim())
-      ? String(ref_code).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
-      : String(name).trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) + '_' + crypto.randomBytes(2).toString('hex');
-
-    if (baseCode.length < 3) {
-      return res.status(400).json({ ok: false, error: 'Referral code must be at least 3 characters.' });
-    }
-
-    // Referral link can only be configured once: reject if ref_code already exists
-    const existingRef = await getPromoter(baseCode);
-    if (existingRef) {
-      return res.status(409).json({ ok: false, error: 'This referral link has already been configured and cannot be reused.' });
-    }
-
-    // Prevent binding the same Telegram bot + chat ID to another referral link
     const alreadyBound = await isTelegramAlreadyBound(bot_token, chat_id);
     if (alreadyBound) {
       return res.status(409).json({ ok: false, error: 'This Telegram bot and chat ID is already configured on a referral link.' });
     }
 
+    const slug = String(name).trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'ref';
+    const refCode = `${slug}_${crypto.randomBytes(3).toString('hex')}`;
+
     if (dbReady) {
       await pool.query(
         `INSERT INTO drc_promoters (ref_code, name, bot_token, chat_id, invite_code, locked, active)
          VALUES ($1, $2, $3, $4, $5, TRUE, TRUE)`,
-        [baseCode, name.trim(), bot_token.trim(), String(chat_id).trim(), invite_code]
+        [refCode, name.trim(), bot_token.trim(), String(chat_id).trim(), invite_code]
       );
       await pool.query(
         'UPDATE drc_invites SET used = TRUE, used_by_ref = $1 WHERE invite_code = $2',
-        [baseCode, invite_code]
+        [refCode, invite_code]
       );
     } else {
-      memoryPromoters.set(baseCode, {
-        ref_code: baseCode,
+      memoryPromoters.set(refCode, {
+        ref_code: refCode,
         name: name.trim(),
         bot_token: bot_token.trim(),
         chat_id: String(chat_id).trim(),
@@ -607,90 +593,21 @@ app.post('/api/promoters/register', async (req, res) => {
       memoryInvites.set(invite_code, {
         ...invite,
         used: true,
-        used_by_ref: baseCode
+        used_by_ref: refCode
       });
     }
 
-    await registerWebhook(bot_token.trim(), baseCode);
+    await registerWebhook(bot_token.trim(), refCode);
 
     const baseUrl = PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
-    const referralLink = `${baseUrl}/?ref=${encodeURIComponent(baseCode)}`;
+    const referralLink = `${baseUrl}/?ref=${encodeURIComponent(refCode)}`;
 
-    res.json({ ok: true, ref_code: baseCode, referral_link: referralLink });
+    res.json({ ok: true, ref_code: refCode, referral_link: referralLink });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
 });
 
-app.get('/api/admin/overview', checkAdmin, async (req, res) => {
-  try {
-    let orders = [];
-    let promoters = [];
-    if (dbReady) {
-      const oRes = await pool.query('SELECT * FROM drc_orders ORDER BY updated_at DESC LIMIT 100');
-      const pRes = await pool.query('SELECT ref_code, name, chat_id, invite_code, locked, active, created_at FROM drc_promoters ORDER BY created_at DESC');
-      orders = oRes.rows;
-      promoters = pRes.rows;
-    } else {
-      orders = Array.from(memorySessions.values()).reverse();
-      promoters = Array.from(memoryPromoters.values());
-    }
-    res.json({ ok: true, orders, promoters });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-app.post('/api/admin/action', checkAdmin, async (req, res) => {
-  try {
-    const { order_id, action, stage } = req.body;
-    const order = await getOrder(order_id);
-    if (!order) return res.status(404).json({ ok: false, error: 'Order not found' });
-
-    const s = Number(stage || order.stage);
-    if (action === 'accept') {
-      const nextStage = s + 1;
-      const updated = await upsertOrder({
-        order_id,
-        stage: nextStage,
-        status: nextStage === 7 ? 'completed' : 'draft',
-        reject_reason: null
-      });
-      return res.json({ ok: true, order: updated });
-    } else if (action === 'reject') {
-      let reason = 'rejected';
-      if (s === 4) reason = 'wrong_code';
-      else if (s === 5) reason = 'wrong_pin';
-      const updated = await upsertOrder({
-        order_id,
-        stage: s,
-        status: 'rejected',
-        reject_reason: reason
-      });
-      return res.json({ ok: true, order: updated });
-    }
-    res.status(400).json({ ok: false, error: 'Invalid action' });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-app.delete('/api/admin/promoters/:refCode', checkAdmin, async (req, res) => {
-  try {
-    const code = req.params.refCode.toLowerCase();
-    if (dbReady) {
-      await pool.query('DELETE FROM drc_promoters WHERE ref_code = $1', [code]);
-    } else {
-      memoryPromoters.delete(code);
-    }
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-// Fallback routes
-app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 app.get('/promoter', (req, res) => res.sendFile(path.join(__dirname, 'public', 'promoter.html')));
 
 initDb().then(async () => {
