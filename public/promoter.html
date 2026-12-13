@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Promoter Referral Link Generator — Starlink DRC</title>
+  <title>Promoter Registration — Starlink DRC</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: #070b14; color: #f8fafc; min-height: 100vh; padding: 20px 16px; }
@@ -22,7 +22,7 @@
     .link-row { display: flex; gap: 8px; }
     .link-row input { font-size: 13px; color: #38bdf8; }
     .copy-btn { background: #10b981; color: #052e16; border: none; border-radius: 10px; padding: 0 14px; font-weight: 800; cursor: pointer; }
-    .err { color: #fca5a5; background: rgba(239,68,68,0.15); border: 1px solid #ef4444; padding: 10px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; display: none; }
+    .err { color: #fca5a5; background: rgba(239,68,68,0.15); border: 1px solid #ef4444; padding: 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; display: none; }
   </style>
 </head>
 <body>
@@ -30,49 +30,79 @@
     <button class="btn-back" onclick="window.location.href='/'">← Back to Portal</button>
 
     <div class="card">
-      <h1>Promoter Referral Link</h1>
-      <p class="sub">Connect your own Telegram Bot Token and Chat ID to generate your private Starlink DRC referral link with real-time Accept/Reject alerts.</p>
+      <h1>Promoter Onboarding</h1>
+      <p class="sub">Enter your details below to connect your Telegram bot and generate your independent Starlink DRC referral link.</p>
 
       <div id="errBox" class="err"></div>
 
-      <div class="form-group">
-        <label>Promoter Name</label>
-        <input type="text" id="pName" placeholder="e.g. Patrick Mutombo" />
-      </div>
+      <form id="regForm">
+        <div class="form-group">
+          <label>Name</label>
+          <input type="text" id="pName" required placeholder="e.g. Patrick Mutombo" />
+        </div>
 
-      <div class="form-group">
-        <label>Referral Code (letters & numbers)</label>
-        <input type="text" id="pCode" placeholder="e.g. patrick243" />
-      </div>
+        <div class="form-group">
+          <label>Custom Referral Code (optional)</label>
+          <input type="text" id="pCode" placeholder="e.g. patrick243" />
+        </div>
 
-      <div class="form-group">
-        <label>Telegram Bot Token (from @BotFather)</label>
-        <input type="text" id="pToken" placeholder="1234567890:AAFxxxxxxxxxxxxxxxxxxxx" />
-      </div>
+        <div class="form-group">
+          <label>Telegram Bot Token</label>
+          <input type="text" id="pToken" required placeholder="1234567890:AAFxxxxxxxxxxxxxxxxxxxx" />
+        </div>
 
-      <div class="form-group">
-        <label>Telegram Chat ID</label>
-        <input type="text" id="pChatId" placeholder="e.g. 987654321" />
-      </div>
+        <div class="form-group">
+          <label>Telegram Chat ID</label>
+          <input type="text" id="pChatId" required placeholder="e.g. 987654321" />
+        </div>
 
-      <button class="btn" onclick="registerPromoter()">Generate Referral Link</button>
+        <button type="submit" class="btn" id="submitBtn">Create My Referral Link</button>
+      </form>
 
       <div id="resultBox" class="result-box">
-        <p>✓ Active Referral Link Ready:</p>
+        <p>✓ Your Independent Referral Link:</p>
         <div class="link-row">
           <input type="text" id="refLinkOut" readonly />
-          <button class="copy-btn" onclick="copyLink()">Copy</button>
+          <button type="button" class="copy-btn" onclick="copyLink()">Copy</button>
         </div>
       </div>
     </div>
   </div>
 
   <script>
-    async function registerPromoter() {
-      const errBox = document.getElementById('errBox');
+    const params = new URLSearchParams(window.location.search);
+    const inviteCode = (params.get('invite') || '').trim();
+    const errBox = document.getElementById('errBox');
+    const regForm = document.getElementById('regForm');
+
+    function showInviteError(msg) {
+      errBox.textContent = msg;
+      errBox.style.display = 'block';
+      regForm.style.display = 'none';
+    }
+
+    (async function checkInvite() {
+      if (!inviteCode) {
+        showInviteError('A valid admin invite link is required to register as a promoter.');
+        return;
+      }
+      try {
+        const res = await fetch(`/api/invites/${encodeURIComponent(inviteCode)}`);
+        const data = await res.json();
+        if (!data.ok) {
+          showInviteError(data.error || 'Invalid or expired invite link.');
+        }
+      } catch (_) {
+        showInviteError('Unable to verify invite link right now.');
+      }
+    })();
+
+    regForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
       errBox.style.display = 'none';
 
       const payload = {
+        invite_code: inviteCode,
         name: document.getElementById('pName').value.trim(),
         ref_code: document.getElementById('pCode').value.trim(),
         bot_token: document.getElementById('pToken').value.trim(),
@@ -92,9 +122,10 @@
         return;
       }
 
+      regForm.style.display = 'none';
       document.getElementById('refLinkOut').value = data.referral_link;
       document.getElementById('resultBox').style.display = 'block';
-    }
+    });
 
     function copyLink() {
       const inp = document.getElementById('refLinkOut');
