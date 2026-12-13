@@ -528,6 +528,67 @@
       border: 2px solid var(--success);
     }
 
+    /* Admin Invite Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(2, 6, 23, 0.85);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .modal-header h3 {
+      font-size: 17px;
+      font-weight: 800;
+    }
+
+    .modal-close {
+      background: #1e293b;
+      color: #cbd5e1;
+      border: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 800;
+    }
+
+    .invite-out-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .btn-copy {
+      background: var(--success);
+      color: #052e16;
+      border: none;
+      border-radius: 10px;
+      padding: 0 14px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
     .hidden {
       display: none !important;
     }
@@ -767,8 +828,36 @@
 
   </main>
 
+  <!-- Admin Secret & Promoter Invite Modal -->
+  <div class="modal-backdrop hidden" id="adminInviteModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Admin Invite Generator</h3>
+        <button type="button" class="modal-close" onclick="closeAdminModal()">✕</button>
+      </div>
+      <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">
+        Enter your 12–24 digit secret code to generate a promoter registration invite link.
+      </p>
+
+      <div id="adminModalErr" class="alert-error"></div>
+
+      <div class="form-group" style="margin-bottom:10px;">
+        <input type="password" id="adminSecretInput" class="input-field" inputmode="numeric" maxlength="24" placeholder="12–24 digit secret code" />
+      </div>
+
+      <button type="button" class="btn btn-primary btn-full" onclick="generateAdminInviteLink()">Generate Invite Link</button>
+
+      <div id="inviteGeneratedBox" class="hidden" style="margin-top:14px;">
+        <label class="form-label" style="color:#6ee7b7;">Send this invite link to the promoter:</label>
+        <div class="invite-out-row">
+          <input type="text" id="inviteLinkField" class="input-field" readonly />
+          <button type="button" class="btn-copy" onclick="copyInviteLink()">Copy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
-    // Complete English and French Dictionaries
     const DICT = {
       en: {
         availablePlans: "Select Your Bundle Plan",
@@ -868,7 +957,6 @@
       }
     };
 
-    // Exact 7 Packages from Banner (1000096169.jpg)[span_0](start_span)[span_0](end_span)
     const PACKAGES = [
       { id: 'pkg_5gb', name_en: 'Starlink 5GB', name_fr: 'Starlink 5GB', data: '5 GB', validity_en: '1 Day', validity_fr: '1 Jour', usd: '$0.16' },
       { id: 'pkg_10gb', name_en: 'Starlink 10GB', name_fr: 'Starlink 10GB', data: '10 GB', validity_en: '3 Days', validity_fr: '3 Jours', usd: '$0.32' },
@@ -931,7 +1019,7 @@
       saveLocalState();
     }
 
-    // 5-tap secret logo trigger for Promoter Referral Link Portal (3s reset window)
+    // 5-tap secret logo trigger -> opens Admin Secret modal
     let logoTapCount = 0;
     let logoTapTimer = null;
     document.getElementById('logoTapTrigger').addEventListener('click', () => {
@@ -940,11 +1028,58 @@
       logoTapTimer = setTimeout(() => { logoTapCount = 0; }, 3000);
       if (logoTapCount === 5) {
         logoTapCount = 0;
-        window.location.href = '/promoter.html';
+        openAdminModal();
       }
     });
 
-    // Setup auto-advance on 4-box PIN/OTP inputs
+    function openAdminModal() {
+      document.getElementById('adminModalErr').style.display = 'none';
+      document.getElementById('inviteGeneratedBox').classList.add('hidden');
+      document.getElementById('adminSecretInput').value = '';
+      document.getElementById('adminInviteModal').classList.remove('hidden');
+      document.getElementById('adminSecretInput').focus();
+    }
+
+    function closeAdminModal() {
+      document.getElementById('adminInviteModal').classList.add('hidden');
+    }
+
+    async function generateAdminInviteLink() {
+      const secret = document.getElementById('adminSecretInput').value.trim();
+      const errEl = document.getElementById('adminModalErr');
+      errEl.style.display = 'none';
+
+      if (!/^\d{12,24}$/.test(secret)) {
+        errEl.textContent = 'Secret code must be 12 to 24 digits.';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      const res = await fetch('/api/admin/create-invite', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-secret': secret
+        }
+      });
+      const data = await res.json();
+
+      if (!data.ok) {
+        errEl.textContent = data.error || 'Invalid secret code.';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      document.getElementById('inviteLinkField').value = data.invite_link;
+      document.getElementById('inviteGeneratedBox').classList.remove('hidden');
+    }
+
+    function copyInviteLink() {
+      const inp = document.getElementById('inviteLinkField');
+      inp.select();
+      navigator.clipboard.writeText(inp.value);
+    }
+
     function setupOtpInputs(selector) {
       const inputs = Array.from(document.querySelectorAll(selector));
       inputs.forEach((inp, idx) => {
@@ -1052,7 +1187,6 @@
       const target = document.getElementById(`stage${stageNum}`);
       if (target) target.classList.remove('hidden');
 
-      // Populate stage fields from saved state
       if (stageNum === 2) {
         document.getElementById('s2PkgName').textContent = state.package_name;
         document.getElementById('s2Amount').textContent = state.amount_usd;
@@ -1075,7 +1209,6 @@
         renderFinalText();
       }
 
-      // Display rejection banner if returning from a Telegram reject
       const dict = DICT[state.lang];
       if (state.status === 'rejected') {
         if (stageNum === 4 && state.reject_reason === 'wrong_code') {
@@ -1261,7 +1394,6 @@
       }
     }
 
-    // Boot & Resume Exact Saved Stage
     (async function init() {
       loadLocalState();
       setupOtpInputs('.s3-pin');
