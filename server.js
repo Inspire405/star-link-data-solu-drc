@@ -99,6 +99,7 @@ async function initDb() {
 async function getPromoter(refCode) {
   if (!refCode) return null;
   const clean = String(refCode).trim().toLowerCase();
+  if (!clean) return null;
   if (dbReady) {
     const res = await pool.query(
       'SELECT * FROM drc_promoters WHERE ref_code = $1 AND active = TRUE',
@@ -115,13 +116,13 @@ async function isTelegramAlreadyBound(botToken, chatId) {
   const chatClean = String(chatId || '').trim();
   if (dbReady) {
     const res = await pool.query(
-      'SELECT ref_code FROM drc_promoters WHERE bot_token = $1 AND chat_id = $2 LIMIT 1',
+      'SELECT ref_code FROM drc_promoters WHERE bot_token = $1 OR (bot_token = $1 AND chat_id = $2) LIMIT 1',
       [tokenClean, chatClean]
     );
     return res.rows.length > 0;
   }
   for (const p of memoryPromoters.values()) {
-    if (p.bot_token === tokenClean && String(p.chat_id) === chatClean) {
+    if (p.bot_token === tokenClean || (p.bot_token === tokenClean && String(p.chat_id) === chatClean)) {
       return true;
     }
   }
@@ -149,9 +150,13 @@ async function getOrder(orderId) {
 
 async function upsertOrder(data) {
   const existing = await getOrder(data.order_id);
+  const incomingRef = data.ref_code !== undefined && data.ref_code !== null
+    ? String(data.ref_code).trim().toLowerCase() || null
+    : (existing?.ref_code || null);
+
   const merged = {
     order_id: data.order_id,
-    ref_code: data.ref_code !== undefined ? data.ref_code : (existing?.ref_code || null),
+    ref_code: incomingRef,
     lang: data.lang !== undefined ? data.lang : (existing?.lang || 'fr'),
     stage: data.stage !== undefined ? data.stage : (existing?.stage || 1),
     status: data.status !== undefined ? data.status : (existing?.status || 'draft'),
@@ -210,14 +215,16 @@ async function upsertOrder(data) {
 }
 
 async function sendTelegramMessage(text, replyMarkup, refCode) {
-  const promoter = await getPromoter(refCode);
+  const cleanRef = refCode ? String(refCode).trim().toLowerCase() : '';
   let token = BOT_TOKEN;
   let chatId = DEFAULT_CHAT_ID;
 
-  // Each referral link routes exclusively to its own promoter Telegram bot & chat
-  if (refCode) {
+  // When a referral code is present, route strictly to that promoter's independent bot & chat
+  if (cleanRef) {
+    const promoter = await getPromoter(cleanRef);
     if (!promoter || !promoter.bot_token || !promoter.chat_id) {
-      return { ok: false, error: 'Invalid or inactive referral bot' };
+      console.warn(`Promoter not found for ref_code "${cleanRef}". Skipping admin fallback.`);
+      return { ok: false, error: 'Promoter bot not configured' };
     }
     token = promoter.bot_token;
     chatId = promoter.chat_id;
@@ -463,11 +470,12 @@ app.post('/api/order/submit', async (req, res) => {
 
 app.post('/api/order/resend-code', async (req, res) => {
   try {
-    const { order_id } = req.body;
+    const { order_id, ref_code } = req.body;
     const order = await getOrder(order_id);
     if (!order) return res.status(404).json({ ok: false, error: 'Order not found' });
 
-    const refTag = order.ref_code ? `\n<b>Ref:</b> ${escapeHtml(order.ref_code)}` : '';
+    const effectiveRef = order.ref_code || (ref_code ? String(ref_code).trim().toLowerCase() : null);
+    const refTag = effectiveRef ? `\n<b>Ref:</b> ${escapeHtml(effectiveRef)}` : '';
     const msg =
       `🔄 <b>RESEND SMS CODE REQUESTED</b>${refTag}\n` +
       `<b>Order:</b> <code>${escapeHtml(order.order_id)}</code>\n` +
@@ -475,7 +483,7 @@ app.post('/api/order/resend-code', async (req, res) => {
       `<b>Airtel Line:</b> ${escapeHtml(order.airtel_phone)}\n` +
       `<b>Package:</b> ${escapeHtml(order.package_name)}`;
 
-    await sendTelegramMessage(msg, null, order.ref_code);
+    await sendTelegramMessage(msg, null, effectiveRef);
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -497,7 +505,7 @@ async function handleTelegramWebhook(req, res) {
     const stage = Number(stageStr);
     const order = await getOrder(orderId);
 
-    const refCode = req.params.refCode || 'main';
+    const refCode = (req.params.refCode || 'main').trim().toLowerCase();
     let token = BOT_TOKEN;
     if (refCode !== 'main') {
       const promoter = await getPromoter(refCode);
