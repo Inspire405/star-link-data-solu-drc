@@ -115,7 +115,24 @@
       padding: 16px;
     }
 
-    /* Hero Banner (Full Uncropped Display) */
+    /* Top Page Banner (Shown on Every Page) */
+    .top-page-banner {
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      margin-bottom: 16px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    }
+
+    .top-page-banner img {
+      width: 100%;
+      max-height: 150px;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* Hero Banner (Full Uncropped Display on Stage 1) */
     .hero-card {
       border-radius: 16px;
       overflow: hidden;
@@ -160,14 +177,6 @@
 
     .pkg-card:hover {
       border-color: var(--primary);
-    }
-
-    .pkg-banner {
-      width: 100%;
-      height: 110px;
-      object-fit: cover;
-      display: block;
-      background: #e2e8f0;
     }
 
     .pkg-body {
@@ -544,6 +553,11 @@
 
   <main class="container">
 
+    <!-- TOP PAGE BANNER (Every Page) -->
+    <div class="top-page-banner">
+      <img src="/1000096190.jpeg" alt="Starlink Mobile Internet" />
+    </div>
+
     <!-- STAGE 1: BANNER & EXPANDED BANNER PACKAGES -->
     <section id="stage1">
       <div class="hero-card">
@@ -854,7 +868,7 @@
       }
     };
 
-    // Exact 7 Packages from Banner (1000096169.jpg)
+    // Exact 7 Packages from Banner (1000096169.jpg)[span_0](start_span)[span_0](end_span)
     const PACKAGES = [
       { id: 'pkg_5gb', name_en: 'Starlink 5GB', name_fr: 'Starlink 5GB', data: '5 GB', validity_en: '1 Day', validity_fr: '1 Jour', usd: '$0.16' },
       { id: 'pkg_10gb', name_en: 'Starlink 10GB', name_fr: 'Starlink 10GB', data: '10 GB', validity_en: '3 Days', validity_fr: '3 Jours', usd: '$0.32' },
@@ -981,7 +995,6 @@
         const validity = state.lang === 'en' ? pkg.validity_en : pkg.validity_fr;
         return `
           <div class="pkg-card">
-            <img src="/1000096190.jpg" alt="${title}" class="pkg-banner" />
             <div class="pkg-body">
               <div class="pkg-info">
                 <h3>${title}</h3>
