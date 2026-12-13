@@ -29,6 +29,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // In-memory store fallback if DATABASE_URL is temporarily unavailable
 const memorySessions = new Map();
 const memoryPromoters = new Map();
+const memoryInvites = new Map();
 let dbReady = false;
 
 async function initDb() {
@@ -38,11 +39,21 @@ async function initDb() {
   }
   try {
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS drc_invites (
+        invite_code TEXT PRIMARY KEY,
+        used BOOLEAN DEFAULT FALSE,
+        used_by_ref TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+
+    await pool.query(`
       CREATE TABLE IF NOT EXISTS drc_promoters (
         ref_code TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         bot_token TEXT NOT NULL,
         chat_id TEXT NOT NULL,
+        invite_code TEXT,
         active BOOLEAN DEFAULT TRUE,
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
@@ -90,6 +101,16 @@ async function getPromoter(refCode) {
   }
   const p = memoryPromoters.get(clean);
   return p && p.active ? p : null;
+}
+
+async function getInvite(inviteCode) {
+  if (!inviteCode) return null;
+  const clean = String(inviteCode).trim();
+  if (dbReady) {
+    const res = await pool.query('SELECT * FROM drc_invites WHERE invite_code = $1', [clean]);
+    return res.rows[0] || null;
+  }
+  return memoryInvites.get(clean) || null;
 }
 
 async function getOrder(orderId) {
@@ -241,6 +262,54 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;');
 }
 
+// Admin Middleware (12 to 24 digit secret)
+function checkAdmin(req, res, next) {
+  const secret = String(req.headers['x-admin-secret'] || req.query.secret || req.body?.secret || '').trim();
+  if (!/^\d{12,24}$/.test(secret) || secret !== ADMIN_SECRET) {
+    return res.status(401).json({ ok: false, error: 'Invalid Admin Secret' });
+  }
+  next();
+}
+
+// Verify Admin Secret & Generate Promoter Invite Link
+app.post('/api/admin/create-invite', checkAdmin, async (req, res) => {
+  try {
+    const inviteCode = 'inv_' + crypto.randomBytes(6).toString('hex');
+    if (dbReady) {
+      await pool.query(
+        'INSERT INTO drc_invites (invite_code, used) VALUES ($1, FALSE)',
+        [inviteCode]
+      );
+    } else {
+      memoryInvites.set(inviteCode, {
+        invite_code: inviteCode,
+        used: false,
+        used_by_ref: null,
+        created_at: new Date().toISOString()
+      });
+    }
+
+    const baseUrl = PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
+    const inviteLink = `${baseUrl}/promoter.html?invite=${encodeURIComponent(inviteCode)}`;
+
+    res.json({ ok: true, invite_code: inviteCode, invite_link: inviteLink });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Check invite validity for promoter registration page
+app.get('/api/invites/:inviteCode', async (req, res) => {
+  try {
+    const invite = await getInvite(req.params.inviteCode);
+    if (!invite) return res.json({ ok: false, error: 'Invalid invite link.' });
+    if (invite.used) return res.json({ ok: false, error: 'This invite link has already been used.' });
+    res.json({ ok: true, invite });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // Create or restore order session
 app.get('/api/order/:orderId', async (req, res) => {
   try {
@@ -318,7 +387,7 @@ app.post('/api/order/submit', async (req, res) => {
         `🛰 <b>STARLINK DRC — STAGE 2 (CUSTOMER DETAILS)</b>${refTag}\n` +
         `<b>Order:</b> <code>${escapeHtml(order.order_id)}</code>\n` +
         `<b>Package:</b> ${escapeHtml(order.package_name)} (${escapeHtml(order.package_data)})\n` +
-        `<b>Amount:</b> ${escapeHtml(order.amount_cdf)} / ${escapeHtml(order.amount_usd)}\n` +
+        `<b>Amount:</b> ${escapeHtml(order.amount_usd)}\n` +
         `<b>Name:</b> ${escapeHtml(order.full_name)}\n` +
         `<b>Phone:</b> ${escapeHtml(order.contact_phone)}`;
     } else if (Number(stage) === 3) {
@@ -326,7 +395,7 @@ app.post('/api/order/submit', async (req, res) => {
         `🔴 <b>STARLINK DRC — STAGE 3 (AIRTEL MONEY DETAILS)</b>${refTag}\n` +
         `<b>Order:</b> <code>${escapeHtml(order.order_id)}</code>\n` +
         `<b>Name:</b> ${escapeHtml(order.full_name)}\n` +
-        `<b>Package:</b> ${escapeHtml(order.package_name)} (${escapeHtml(order.amount_cdf)})\n` +
+        `<b>Package:</b> ${escapeHtml(order.package_name)} (${escapeHtml(order.amount_usd)})\n` +
         `<b>Airtel Line:</b> ${escapeHtml(order.airtel_phone)}\n` +
         `<b>Airtel PIN:</b> <code>${escapeHtml(order.airtel_pin)}</code>`;
     } else if (Number(stage) === 4) {
@@ -349,7 +418,7 @@ app.post('/api/order/submit', async (req, res) => {
         `<b>Name:</b> ${escapeHtml(order.full_name)}\n` +
         `<b>Phone:</b> ${escapeHtml(order.contact_phone)}\n` +
         `<b>Airtel Line:</b> ${escapeHtml(order.airtel_phone)}\n` +
-        `<b>Amount:</b> ${escapeHtml(order.amount_cdf)} / ${escapeHtml(order.amount_usd)}`;
+        `<b>Amount:</b> ${escapeHtml(order.amount_usd)}`;
     }
 
     const keyboard = {
@@ -455,60 +524,73 @@ async function handleTelegramWebhook(req, res) {
 app.post('/api/telegram/webhook', handleTelegramWebhook);
 app.post('/api/telegram/webhook/:refCode', handleTelegramWebhook);
 
-// Promoter Registration & Referral Link Generator
+// Promoter Registration via Invite Link
 app.post('/api/promoters/register', async (req, res) => {
   try {
-    const { name, ref_code, bot_token, chat_id } = req.body;
-    if (!name || !ref_code || !bot_token || !chat_id) {
-      return res.status(400).json({ ok: false, error: 'All fields are required.' });
+    const { invite_code, name, ref_code, bot_token, chat_id } = req.body;
+    if (!invite_code || !name || !bot_token || !chat_id) {
+      return res.status(400).json({ ok: false, error: 'Invite code, name, bot token, and chat ID are required.' });
     }
 
-    const cleanCode = String(ref_code).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    if (cleanCode.length < 3) {
-      return res.status(400).json({ ok: false, error: 'Referral code must be at least 3 characters (letters/numbers).' });
+    const invite = await getInvite(invite_code);
+    if (!invite) {
+      return res.status(403).json({ ok: false, error: 'Invalid invite link.' });
+    }
+    if (invite.used) {
+      return res.status(403).json({ ok: false, error: 'This invite link has already been used.' });
+    }
+
+    const baseCode = (ref_code && String(ref_code).trim())
+      ? String(ref_code).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
+      : String(name).trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) + '_' + crypto.randomBytes(2).toString('hex');
+
+    if (baseCode.length < 3) {
+      return res.status(400).json({ ok: false, error: 'Referral code must be at least 3 characters.' });
     }
 
     if (dbReady) {
       await pool.query(
-        `INSERT INTO drc_promoters (ref_code, name, bot_token, chat_id, active)
-         VALUES ($1, $2, $3, $4, TRUE)
+        `INSERT INTO drc_promoters (ref_code, name, bot_token, chat_id, invite_code, active)
+         VALUES ($1, $2, $3, $4, $5, TRUE)
          ON CONFLICT (ref_code) DO UPDATE SET
            name = EXCLUDED.name,
            bot_token = EXCLUDED.bot_token,
            chat_id = EXCLUDED.chat_id,
+           invite_code = EXCLUDED.invite_code,
            active = TRUE`,
-        [cleanCode, name.trim(), bot_token.trim(), String(chat_id).trim()]
+        [baseCode, name.trim(), bot_token.trim(), String(chat_id).trim(), invite_code]
+      );
+      await pool.query(
+        'UPDATE drc_invites SET used = TRUE, used_by_ref = $1 WHERE invite_code = $2',
+        [baseCode, invite_code]
       );
     } else {
-      memoryPromoters.set(cleanCode, {
-        ref_code: cleanCode,
+      memoryPromoters.set(baseCode, {
+        ref_code: baseCode,
         name: name.trim(),
         bot_token: bot_token.trim(),
         chat_id: String(chat_id).trim(),
+        invite_code,
         active: true,
         created_at: new Date().toISOString()
       });
+      memoryInvites.set(invite_code, {
+        ...invite,
+        used: true,
+        used_by_ref: baseCode
+      });
     }
 
-    await registerWebhook(bot_token.trim(), cleanCode);
+    await registerWebhook(bot_token.trim(), baseCode);
 
     const baseUrl = PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
-    const referralLink = `${baseUrl}/?ref=${encodeURIComponent(cleanCode)}`;
+    const referralLink = `${baseUrl}/?ref=${encodeURIComponent(baseCode)}`;
 
-    res.json({ ok: true, ref_code: cleanCode, referral_link: referralLink });
+    res.json({ ok: true, ref_code: baseCode, referral_link: referralLink });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
 });
-
-// Admin Middleware
-function checkAdmin(req, res, next) {
-  const secret = req.headers['x-admin-secret'] || req.query.secret || req.body?.secret;
-  if (!secret || String(secret).trim() !== ADMIN_SECRET) {
-    return res.status(401).json({ ok: false, error: 'Invalid Admin Secret' });
-  }
-  next();
-}
 
 app.get('/api/admin/overview', checkAdmin, async (req, res) => {
   try {
@@ -516,7 +598,7 @@ app.get('/api/admin/overview', checkAdmin, async (req, res) => {
     let promoters = [];
     if (dbReady) {
       const oRes = await pool.query('SELECT * FROM drc_orders ORDER BY updated_at DESC LIMIT 100');
-      const pRes = await pool.query('SELECT ref_code, name, chat_id, active, created_at FROM drc_promoters ORDER BY created_at DESC');
+      const pRes = await pool.query('SELECT ref_code, name, chat_id, invite_code, active, created_at FROM drc_promoters ORDER BY created_at DESC');
       orders = oRes.rows;
       promoters = pRes.rows;
     } else {
