@@ -31,7 +31,7 @@
 
     <div class="card">
       <h1>Promoter Onboarding</h1>
-      <p class="sub">Enter your details below to connect your Telegram bot and generate your independent Starlink DRC referral link.</p>
+      <p class="sub">Enter your details below to connect your Telegram bot and receive your one-time referral link.</p>
 
       <div id="errBox" class="err"></div>
 
@@ -39,11 +39,6 @@
         <div class="form-group">
           <label>Name</label>
           <input type="text" id="pName" required placeholder="e.g. Patrick Mutombo" />
-        </div>
-
-        <div class="form-group">
-          <label>Custom Referral Code (optional)</label>
-          <input type="text" id="pCode" placeholder="e.g. patrick243" />
         </div>
 
         <div class="form-group">
@@ -60,7 +55,7 @@
       </form>
 
       <div id="resultBox" class="result-box">
-        <p>✓ Your Independent Referral Link:</p>
+        <p>✓ Your Referral Link (one-time configured):</p>
         <div class="link-row">
           <input type="text" id="refLinkOut" readonly />
           <button type="button" class="copy-btn" onclick="copyLink()">Copy</button>
@@ -104,7 +99,6 @@
       const payload = {
         invite_code: inviteCode,
         name: document.getElementById('pName').value.trim(),
-        ref_code: document.getElementById('pCode').value.trim(),
         bot_token: document.getElementById('pToken').value.trim(),
         chat_id: document.getElementById('pChatId').value.trim()
       };
