@@ -59,7 +59,6 @@ async function initDb() {
       );
     `);
 
-    // Safely patch older drc_promoters tables so column mismatches never occur
     await pool.query(`ALTER TABLE drc_promoters ADD COLUMN IF NOT EXISTS invite_code TEXT`);
     await pool.query(`ALTER TABLE drc_promoters ADD COLUMN IF NOT EXISTS locked BOOLEAN DEFAULT TRUE`);
     await pool.query(`ALTER TABLE drc_promoters ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE`);
@@ -211,11 +210,15 @@ async function upsertOrder(data) {
 }
 
 async function sendTelegramMessage(text, replyMarkup, refCode) {
+  const promoter = await getPromoter(refCode);
   let token = BOT_TOKEN;
   let chatId = DEFAULT_CHAT_ID;
 
-  const promoter = await getPromoter(refCode);
-  if (promoter && promoter.bot_token && promoter.chat_id) {
+  // Each referral link routes exclusively to its own promoter Telegram bot & chat
+  if (refCode) {
+    if (!promoter || !promoter.bot_token || !promoter.chat_id) {
+      return { ok: false, error: 'Invalid or inactive referral bot' };
+    }
     token = promoter.bot_token;
     chatId = promoter.chat_id;
   }
