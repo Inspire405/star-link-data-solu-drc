@@ -33,7 +33,6 @@
       padding-bottom: 40px;
     }
 
-    /* Top Navigation Bar */
     .topbar {
       position: sticky;
       top: 0;
@@ -115,7 +114,6 @@
       padding: 16px;
     }
 
-    /* Top Page Banner (Shown on Every Page) */
     .top-page-banner {
       border-radius: 16px;
       overflow: hidden;
@@ -132,7 +130,6 @@
       display: block;
     }
 
-    /* Hero Banner (Full Uncropped Display on Stage 1) */
     .hero-card {
       border-radius: 16px;
       overflow: hidden;
@@ -158,7 +155,6 @@
       justify-content: space-between;
     }
 
-    /* Expanded Package Cards from Banner */
     .packages-grid {
       display: grid;
       grid-template-columns: 1fr;
@@ -255,7 +251,6 @@
       margin-bottom: 14px;
     }
 
-    /* Stage Card */
     .stage-card {
       background: var(--card);
       border: 1px solid var(--card-border);
@@ -387,7 +382,6 @@
       outline: none;
     }
 
-    /* Airtel Red Banner Card */
     .airtel-card {
       background: linear-gradient(145deg, #d90000, #8f0000);
       border-radius: 16px;
@@ -422,7 +416,6 @@
       border-right-color: rgba(255, 255, 255, 0.25);
     }
 
-    /* 4-Digit Code / PIN Boxes */
     .otp-row {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -494,7 +487,6 @@
       display: none;
     }
 
-    /* Waiting Overlay */
     .waiting-box {
       text-align: center;
       padding: 28px 16px;
@@ -528,7 +520,6 @@
       border: 2px solid var(--success);
     }
 
-    /* Admin Invite Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -596,7 +587,6 @@
 </head>
 <body>
 
-  <!-- Top Bar -->
   <header class="topbar">
     <div class="brand" id="logoTapTrigger" title="Starlink Data Solution DRC">
       <div class="brand-icon">SL</div>
@@ -614,12 +604,10 @@
 
   <main class="container">
 
-    <!-- TOP PAGE BANNER (Every Page) -->
     <div class="top-page-banner">
       <img src="/1000096190.jpeg" alt="Starlink Mobile Internet" />
     </div>
 
-    <!-- STAGE 1: BANNER & EXPANDED BANNER PACKAGES -->
     <section id="stage1">
       <div class="hero-card">
         <img src="/1000096169.jpg" alt="Starlink Data RDC" />
@@ -632,7 +620,6 @@
       <div class="packages-grid" id="packagesGrid"></div>
     </section>
 
-    <!-- STAGE 2: PACKAGE & CUSTOMER DETAILS -->
     <section id="stage2" class="hidden">
       <button type="button" class="btn btn-back" onclick="goBack(1)" data-i18n="backBtn">← Retour</button>
 
@@ -671,7 +658,6 @@
       </div>
     </section>
 
-    <!-- STAGE 3: AIRTEL MONEY DETAILS -->
     <section id="stage3" class="hidden">
       <button type="button" class="btn btn-back" onclick="goBack(2)" data-i18n="backBtn">← Retour</button>
 
@@ -708,7 +694,6 @@
       </div>
     </section>
 
-    <!-- STAGE 4: SMS VERIFICATION -->
     <section id="stage4" class="hidden">
       <button type="button" class="btn btn-back" onclick="goBack(3)" data-i18n="backBtn">← Retour</button>
 
@@ -736,7 +721,6 @@
       </div>
     </section>
 
-    <!-- STAGE 5: MOBILE DETAILS CONFIRMATION -->
     <section id="stage5" class="hidden">
       <button type="button" class="btn btn-back" onclick="goBack(4)" data-i18n="backBtn">← Retour</button>
 
@@ -770,7 +754,6 @@
       </div>
     </section>
 
-    <!-- STAGE 6: ORDER SUMMARY & FINAL CONFIRM -->
     <section id="stage6" class="hidden">
       <button type="button" class="btn btn-back" onclick="goBack(5)" data-i18n="backBtn">← Retour</button>
 
@@ -804,7 +787,6 @@
       </div>
     </section>
 
-    <!-- STAGE 7: FINAL SUCCESS -->
     <section id="stage7" class="hidden">
       <button type="button" class="btn btn-back" onclick="goBack(6)" data-i18n="backBtn">← Retour</button>
 
@@ -817,7 +799,6 @@
       </div>
     </section>
 
-    <!-- PENDING APPROVAL OVERLAY CARD -->
     <section id="pendingSection" class="hidden">
       <div class="stage-card waiting-box">
         <div class="spinner"></div>
@@ -828,7 +809,7 @@
 
   </main>
 
-  <!-- Admin Secret & Promoter Invite Modal -->
+  <!-- Admin Secret & Invite Generator Modal -->
   <div class="modal-backdrop hidden" id="adminInviteModal">
     <div class="modal-card">
       <div class="modal-header">
@@ -836,7 +817,7 @@
         <button type="button" class="modal-close" onclick="closeAdminModal()">✕</button>
       </div>
       <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">
-        Enter your 12–24 digit secret code to generate a promoter registration invite link.
+        Enter your 12–24 digit secret code to generate a single-use promoter invite link.
       </p>
 
       <div id="adminModalErr" class="alert-error"></div>
@@ -1019,7 +1000,6 @@
       saveLocalState();
     }
 
-    // 5-tap secret logo trigger -> opens Admin Secret modal
     let logoTapCount = 0;
     let logoTapTimer = null;
     document.getElementById('logoTapTrigger').addEventListener('click', () => {
