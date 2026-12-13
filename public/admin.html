@@ -1,1 +1,165 @@
-Y
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard — Starlink Data Solution DRC</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #070b14; color: #f8fafc; padding: 20px 16px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 20px; margin-bottom: 20px; }
+    h1 { font-size: 20px; font-weight: 800; margin-bottom: 12px; }
+    h2 { font-size: 16px; font-weight: 800; margin-bottom: 12px; color: #38bdf8; }
+    .login-row { display: flex; gap: 10px; max-width: 440px; }
+    input { flex: 1; background: #0b1120; border: 1px solid #334155; border-radius: 10px; padding: 11px 14px; color: #fff; font-size: 14px; outline: none; }
+    .btn { background: #0ea5e9; color: #fff; border: none; border-radius: 10px; padding: 10px 16px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    .btn-acc { background: #10b981; color: #052e16; }
+    .btn-rej { background: #ef4444; color: #fff; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #1e293b; }
+    th { color: #94a3b8; font-weight: 700; }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .b-pending { background: rgba(245,158,11,0.2); color: #fcd34d; }
+    .b-completed { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+    .b-rejected { background: rgba(239,68,68,0.2); color: #fca5a5; }
+    .b-draft { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card" id="loginCard">
+      <h1>Starlink DRC Admin Panel</h1>
+      <p style="font-size:13px; color:#94a3b8; margin-bottom:12px;">Enter your 12–24 digit Admin Secret to unlock.</p>
+      <div class="login-row">
+        <input type="password" id="secretInput" inputmode="numeric" placeholder="Admin Secret (12–24 digits)" />
+        <button class="btn" onclick="unlockAdmin()">Unlock</button>
+      </div>
+      <p id="loginErr" style="color:#fca5a5; font-size:13px; margin-top:8px;"></p>
+    </div>
+
+    <div id="dashboard" class="hidden">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <h2 style="margin:0;">Live Customer Orders</h2>
+          <button class="btn" onclick="loadOverview()">Refresh</button>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Order ID</th>
+                <th>Ref</th>
+                <th>Package</th>
+                <th>Client / Phone</th>
+                <th>Airtel / PIN / SMS</th>
+                <th>Stage / Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="ordersBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Registered Promoters</h2>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Ref Code</th>
+                <th>Name</th>
+                <th>Chat ID</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="promotersBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let adminSecret = localStorage.getItem('starlink_drc_admin_secret') || '';
+
+    async function unlockAdmin() {
+      const val = document.getElementById('secretInput').value.trim();
+      if (!/^\d{12,24}$/.test(val)) {
+        document.getElementById('loginErr').textContent = 'Admin Secret must be 12 to 24 digits.';
+        return;
+      }
+      adminSecret = val;
+      localStorage.setItem('starlink_drc_admin_secret', adminSecret);
+      await loadOverview();
+    }
+
+    async function loadOverview() {
+      const res = await fetch('/api/admin/overview', {
+        headers: { 'x-admin-secret': adminSecret }
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        document.getElementById('loginErr').textContent = data.error || 'Unauthorized';
+        return;
+      }
+
+      document.getElementById('loginCard').classList.add('hidden');
+      document.getElementById('dashboard').classList.remove('hidden');
+
+      const ob = document.getElementById('ordersBody');
+      ob.innerHTML = data.orders.map(o => `
+        <tr>
+          <td><code>${o.order_id}</code></td>
+          <td>${o.ref_code || 'main'}</td>
+          <td>${o.package_name || '—'}<br><small>${o.amount_cdf || ''}</small></td>
+          <td>${o.full_name || '—'}<br><small>${o.contact_phone || ''}</small></td>
+          <td>
+            Airtel: ${o.airtel_phone || '—'}<br>
+            PIN: <code>${o.airtel_pin || '—'}</code> | SMS: <code>${o.sms_code || '—'}</code> | Conf: <code>${o.confirm_pin || '—'}</code>
+          </td>
+          <td>
+            Stage ${o.stage}<br>
+            <span class="badge b-${o.status}">${o.status}</span>
+          </td>
+          <td>
+            <button class="btn btn-acc" onclick="adminAct('${o.order_id}', 'accept', ${o.stage})">Accept</button>
+            <button class="btn btn-rej" onclick="adminAct('${o.order_id}', 'reject', ${o.stage})">Reject</button>
+          </td>
+        </tr>
+      `).join('');
+
+      const pb = document.getElementById('promotersBody');
+      pb.innerHTML = data.promoters.map(p => `
+        <tr>
+          <td><code>${p.ref_code}</code></td>
+          <td>${p.name}</td>
+          <td>${p.chat_id}</td>
+          <td><button class="btn btn-rej" onclick="deletePromoter('${p.ref_code}')">Remove</button></td>
+        </tr>
+      `).join('');
+    }
+
+    async function adminAct(order_id, action, stage) {
+      await fetch('/api/admin/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-secret': adminSecret },
+        body: JSON.stringify({ order_id, action, stage })
+      });
+      await loadOverview();
+    }
+
+    async function deletePromoter(code) {
+      await fetch(`/api/admin/promoters/${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+        headers: { 'x-admin-secret': adminSecret }
+      });
+      await loadOverview();
+    }
+
+    if (adminSecret) loadOverview();
+  </script>
+</body>
+</html>
